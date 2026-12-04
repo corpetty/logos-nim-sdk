@@ -80,3 +80,23 @@ proc lp_unsubscribe*(sub: ptr LpSubscription) {.importc, cdecl.}
 
 proc lp_get_methods*(client: ptr LpClient): cstring {.importc, cdecl.}
   ## The target's method descriptor JSON. Free with `lp_string_free`.
+
+# ── the 0.3 / 0.8 module-impl doors (Basecamp 0.4's protocol, 0.9.0) ─────────
+# Declared WEAK, so a module linked against an older protocol (0.2.0 has neither) still
+# links and loads; each wrapper answers -1 when its symbol is absent. They are called
+# only through these wrappers, whose C file holds the declarations.
+{.emit: """
+extern int lp_token_save_inbound(const char* caller, const char* token) __attribute__((weak));
+extern int lp_grant_host_services(const char* services_json) __attribute__((weak));
+""".}
+
+proc lpTokenSaveInbound*(caller, token: cstring): cint =
+  ## protocol >= 0.8: record that `caller` may present `token` when it calls THIS module
+  ## (the inbound door), a key namespace outbound lookups cannot read. -1 when the linked
+  ## protocol predates it.
+  {.emit: "`result` = lp_token_save_inbound ? lp_token_save_inbound(`caller`, `token`) : -1;".}
+
+proc lpGrantHostServices*(servicesJson: cstring): cint =
+  ## protocol >= 0.3: put the host's grant of privileged services in THIS image's gate
+  ## state. -1 when the linked protocol predates it.
+  {.emit: "`result` = lp_grant_host_services ? lp_grant_host_services(`servicesJson`) : -1;".}

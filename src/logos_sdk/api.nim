@@ -12,6 +12,8 @@
 import std/json
 from system/ansi_c import c_malloc, c_free
 import ./ffi
+import ./lifecycle
+export lifecycle
 
 # ── C-string ownership across the module export seam ─────────────────────────
 # A `logos_module_*` export that returns a string hands the host a malloc'd copy
@@ -95,3 +97,22 @@ proc emit*(name: string, payload: JsonNode) =
 proc emit*(name, payload: string) =
   if gEmit != nil:
     gEmit(name.cstring, payload.cstring, gEmitUserData)
+
+# ── provider side: the inbound door and the host-service grant (protocol 0.8 / 0.3) ──
+
+proc acceptInboundToken*(caller, token: string): cint =
+  ## The module-impl export `logos_module_accept_inbound_token` forwards here: `caller`
+  ## may present `token` when it calls THIS module. Never the outbound store
+  ## (`saveToken`): a grant one way must not become a grant the other way.
+  if caller.len == 0 or token.len == 0: return -1
+  lpTokenSaveInbound(caller.cstring, token.cstring)
+
+proc grantHostServices*(servicesJson: string): cint =
+  ## `logos_module_grant_host_services` forwards the host's grant (a JSON array) here.
+  if servicesJson.len == 0: return -1
+  lpGrantHostServices(servicesJson.cstring)
+
+proc protocolVersionC*(): cstring =
+  ## The linked protocol's static version string, for `logos_module_get_protocol_version`
+  ## (forwarded, never minted; the caller must not free it).
+  lp_protocol_version()

@@ -27,12 +27,23 @@ suite "lidl-gen: provider surface":
   test "imports the SDK runtime (api seam)":
     check "import logos_sdk/api" in p
 
-  test "emits all seven logos_module_* exports":
-    for e in ["logos_module_dispatch", "logos_module_set_context",
-              "logos_module_set_emit_callback", "logos_module_accept_token",
-              "logos_module_get_protocol_version", "logos_module_get_methods",
-              "logos_module_string_free"]:
-      check (e & "(") in p or (e & "():") in p
+  test "emits every logos_module_* export the protocol declares (0.9.0)":
+    check ModuleImplExports.len == 12
+    for e in ModuleImplExports:
+      check ("proc " & e & "(") in p
+      check e & "(" in p and "{.exportc, cdecl.}" in p
+
+  test "the inbound door is never the outbound store":
+    check "acceptInboundToken($caller, $token)" in p
+    let inbound = p[p.find("proc logos_module_accept_inbound_token") .. p.find("proc logos_module_grant_host_services") - 1]
+    check "saveToken" notin inbound
+
+  test "the protocol version is forwarded, never minted":
+    check "protocolVersionC()" in p
+    check "cstring\"0.1.0\"" notin p
+
+  test "set_call_caller pushes on non-nil and pops on nil":
+    check "if callerJson == nil: popCaller() else: pushCaller($callerJson)" in p
 
   test "accept_token delegates to saveToken (the regression guard)":
     check "saveToken(" in p
