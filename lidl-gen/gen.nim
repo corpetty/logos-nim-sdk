@@ -4,7 +4,8 @@
 ## C parse bridge and file I/O on top.
 ##
 ## Two outputs, mirroring logos-rust-sdk's two generators:
-##   • genProvider — the module's own surface: the seven `logos_module_*` C
+##   • genProvider — the module's own surface: every `logos_module_*` C export the
+##     protocol declares (ModuleImplExports, logos-protocol 0.9.0's logos_module_impl.h)
 ##     exports + the dispatch table + the method descriptor, delegating context /
 ##     emit / token / protocol to the `logos_sdk` runtime. The author writes one
 ##     `proc <method>(...)` per contract method; the dispatch forwards to it.
@@ -175,14 +176,48 @@ proc logos_module_accept_token(moduleName: cstring, token: cstring): cint {.expo
   discard saveToken($moduleName, $token)
   0
 
+# THE INBOUND DOOR (protocol 0.8): a CALLER's token, never filed with the outbound ones.
+proc logos_module_accept_inbound_token(caller: cstring, token: cstring): cint {.exportc, cdecl.} =
+  if caller == nil or token == nil: return -1
+  acceptInboundToken($caller, $token)
+
+# The host's grant of privileged services, into THIS image's gate state (protocol 0.3).
+proc logos_module_grant_host_services(servicesJson: cstring): cint {.exportc, cdecl.} =
+  if servicesJson == nil: return -1
+  grantHostServices($servicesJson)
+
+# Teardown (protocol 0.5): the done-callback, then the question.
+proc logos_module_set_unload_done_callback(cb: UnloadDoneCb, userData: pointer) {.exportc, cdecl.} =
+  setUnloadDoneCallback(cb, userData)
+
+proc logos_module_about_to_unload(): cint {.exportc, cdecl.} =
+  aboutToUnload()
+
+# Who called this dispatch (protocol 0.6): non-nil pushes, nil pops the innermost.
+proc logos_module_set_call_caller(callerJson: cstring) {.exportc, cdecl.} =
+  if callerJson == nil: popCaller() else: pushCaller($callerJson)
+
+# The protocol this module linked, forwarded (a static string: the host does not free it).
 proc logos_module_get_protocol_version(): cstring {.exportc, cdecl.} =
-  cstring"0.1.0"
+  protocolVersionC()
 
 proc logos_module_string_free(s: cstring) {.exportc, cdecl.} =
   freeCString(s)
 
 {.emit: "extern void NimMain(void); static void __attribute__((constructor)) logos_module_ctor(void) { NimMain(); }".}
 """
+
+const ModuleImplExports* = [
+  ## Every export logos-protocol 0.9.0's cpp/logos_module_impl.h declares (Basecamp
+  ## 0.4.0). The host's glue calls each DIRECTLY, so one missing links cleanly and then
+  ## fails at dlopen with "undefined symbol" (seen: logos_module_set_call_caller). The
+  ## tests hold genProvider to this list; extend it with the header.
+  "logos_module_dispatch", "logos_module_get_methods", "logos_module_set_context",
+  "logos_module_set_emit_callback", "logos_module_accept_token",
+  "logos_module_accept_inbound_token", "logos_module_grant_host_services",
+  "logos_module_set_unload_done_callback", "logos_module_about_to_unload",
+  "logos_module_set_call_caller", "logos_module_get_protocol_version",
+  "logos_module_string_free"]
 
 proc genProvider*(contract: JsonNode): string =
   ## The module's provider surface. Delegates context/emit/token/cstring to the

@@ -36,8 +36,13 @@ surface stays generated as that contract layer moves.
 A `.lidl` contract yields, exactly as the Rust generator does for the first two:
 
 **Provider surface** (`lidl_gen provider contract.lidl out.nim`) — the module's own
-side: the seven `logos_module_*` C exports + the dispatch table + the method
-descriptor, delegating context/emit/token/protocol to this runtime. The author
+side: every `logos_module_*` C export logos-protocol 0.9.0 declares (twelve, the set
+Basecamp 0.4.0's host calls; `ModuleImplExports` in `lidl-gen/gen.nim`) + the dispatch
+table + the method descriptor, delegating context/emit/token/protocol to this runtime.
+The inbound door (`accept_inbound_token`) and the host-service grant forward to weak
+`lp_*` symbols, so a module linked against an older protocol still loads; a handler
+reads its caller with `currentCaller()`, and a module with work to finish at unload
+registers `onAboutToUnload` and calls `unloadDone()`. The author
 writes one `proc <stem><Method>*(...)` per contract method (`stem` is the module
 name without `_module`, e.g. `muster_module` → `musterHealth` — the same convention
 muster hand-wrote, now generated, and the prefix namespaces the author's impl away
